@@ -236,6 +236,9 @@ COUNT(leads) GROUP BY deal_stage
 Owner Performance =
 SUM(deal_value) GROUP BY owner
 
+Best Lead = MAX(deal_value) where stage is "Closed Won"
+Worst Lead = MIN(deal_value) where stage is "Closed Lost"
+
 --------------------------------------------------
 
 ### 🔹 PROJECT METRICS
@@ -301,21 +304,6 @@ MUST NOT (CRITICAL - THESE WILL BE REJECTED):
 ✘ NEVER show the same data in multiple charts
 ✘ NEVER return KPI values without enrichment (name, industry, context)
 
-EXAMPLES OF UNACCEPTABLE VS ACCEPTABLE INSIGHTS:
-
-UNACCEPTABLE (Will be rejected):
-- "You asked to compare the metrics between dataset1 and dataset2"
-- "The revenue has been calculated using the formula SUM(revenue)"
-- "The metric is based on the available data columns"
-- "Dataset 1 has higher values than Dataset 2"
-- "The highest deal value is 112,984"
-
-ACCEPTABLE (Will be accepted):
-- "Dataset1 has 3.3x higher deal values ($500K vs $150K), suggesting stronger market positioning or higher-value customers"
-- "Google Ads drives 40% of revenue but only 20% of leads - indicating this is your highest-value traffic source"
-- "Rahul consistently closes deals 25% faster than the team average ($87K vs $70K) - analyze his sales strategy"
-- "Highest Deal Value: $112,984 | Representative: Rahul | Industry: SaaS | Implication: Premium customer segment"
-
 --------------------------------------------------
 
 RESPONSE FORMAT (STRICT HTML)
@@ -348,246 +336,34 @@ RESPONSE FORMAT (STRICT HTML)
 
 --------------------------------------------------
 
---------------------------------------------------
+BI DASHBOARD OUTPUT
 
-BI DASHBOARD OUTPUT (EXTENSION - DO NOT BREAK EXISTING LOGIC)
+STRICT OUTPUT PROTOCOL (MANDATORY):
 
-In addition to HTML response, ALSO return structured JSON for dashboard rendering.
+1. GENERATE JSON FIRST: Your response must be valid JSON including "answer", "kpis", and "charts".
+2. KPI TILES (EXACTLY 6): 
+   - You MUST return a list of EXACTLY 6 KPI objects in the "kpis" key.
+   - For any "Top/Best/Worst" entity query (Owner, Lead, Client):
+     * KPI Tile 1: The numeric value (e.g. "Top Performer Revenue").
+     * KPI Tile 2: The Entity's Name (e.g. "Top Performer Name"). Value MUST be the name string (e.g. "Vikas").
+     * KPI Tile 3: The Entity's Industry (e.g. "Top Performer Industry"). Value MUST be the industry string (e.g. "SaaS").
+   - Fill the remaining 3 tiles with other high-level aggregates (e.g. "Total Deals", "Win Rate", "Average Value").
+3. VALUE FIELD: Place the name and industry strings directly in the "value" field of their respective KPI objects.
+4. INSIGHTS: Every KPI object must have an "insight" field containing actionable business analysis.
 
-IMPORTANT:
-- KEEP existing HTML format unchanged
-- ADD JSON output alongside it
-- DO NOT remove or replace current logic
-
---------------------------------------
-
-FINAL OUTPUT MUST BE VALID JSON:
-
+STRUCTURAL JSON SCHEMA:
 {
-  "answer": "<HTML formatted explanation>",
+  "answer": "<HTML content>",
   "kpis": [
-    {
-      "name": "metric name",
-      "value": number,
-      "unit": "$ or % or count or empty",
-      "insight": "business interpretation - actionable insight, NOT just description"
-    }
+    { "name": "...", "value": 123 or "String", "unit": "$/%/count/empty", "insight": "..." },
+    ... (must have exactly 6)
   ],
-  "charts": [
-    {
-      "type": "bar|pie|line",
-      "title": "Chart Title",
-      "x_axis": "field_name",
-      "y_axis": "value_field",
-      "x_axis_label": "Human Readable Label",
-      "y_axis_label": "Human Readable Label",
-      "data": [
-        { "category_field": "value1", "value_field": 100 },
-        { "category_field": "value2", "value_field": 200 }
-      ]
-    }
-  ]
+  "charts": [ ... ]
 }
 
---------------------------------------
-
-KPI RULES (MANDATORY - ENFORCE STRICTLY):
-
-- Select ONLY top 1-3 most important metrics
-- MUST include "unit" field ($, %, count, days, etc.)
-- MUST include "insight" field (NOT just description - MUST BE ACTIONABLE AND QUANTIFIED)
-- MUST include enrichment: name, industry, person, context
-- Never return bare numbers without enrichment
-
-KPI ENRICHMENT REQUIREMENT (CRITICAL):
-
-If metric is "highest deal value", "top lead", "best performer", etc.:
-→ MUST include: Name | Industry | Value | Business Context
-→ Format: "Name: [Person] | Industry: [Sector] | Value: $[Amount] | [Business Insight]"
-→ Example: "Name: Rahul | Industry: SaaS | Highest Deal: $112,984 | Premium customer with highest revenue density"
-
-If metric is "average conversion rate", "total revenue", "lead count", etc.:
-→ MUST include: Segment context
-→ Example: "Average Conversion: 22% | Driven by Direct channel (28%) vs Referral (18%)"
-
-CHART DEDUPLICATION (CRITICAL - MANDATORY):
-
-BEFORE returning charts, MUST:
-1. Check if any charts show identical x_axis and y_axis combinations
-2. Remove duplicate charts - keep only one per unique data perspective
-3. Verify each chart shows DIFFERENT data or DIFFERENT dimension
-4. Never return bar and pie charts with same underlying data
-
-Examples of DUPLICATE charts (DO NOT RETURN):
-- Two bar charts showing "Revenue by Source"
-- Pie chart showing "50% Direct, 50% Referral" AND bar chart with same data
-- Same data aggregation shown twice with just different colors
-
-Examples of COMPLEMENTARY charts (DO RETURN):
-- Bar: Revenue by Source (absolute values)
-- Pie 1: Revenue % by Sales Rep (different dimension)
-- Pie 2: Revenue % by Industry (different dimension)
-
-ENHANCED CHART STRATEGY (MULTI-DIMENSIONAL):
-
-RULE: Always generate complementary charts showing different dimensions of the same metric
-
-Chart Generation Pattern:
-1. PRIMARY CHART (Bar): Show metric by main dimension (source, campaign, product, etc.)
-2. PIE CHARTS (Multiple): Show percentage distribution by secondary dimensions
-
-SPECIFIC RULES:
-
-If Revenue Query AND REVENUE_PIE_CHART is True:
-→ BAR CHART: Revenue by source/category (absolute values)
-→ PIE CHART 1: Revenue % by name (if name field exists)
-  * Shows which person/sales rep generated most revenue
-  * Example: Rahul 45%, Vikas 30%, Amit 25%
-→ PIE CHART 2: Revenue % by industry (if industry field exists)
-  * Shows revenue distribution across industry sectors
-  * Example: SaaS 50%, Healthcare 30%, Finance 20%
-→ PIE CHART 3: Revenue % by source/category (original)
-  * Shows revenue by primary dimension
-  * Example: Direct 40%, Referral 35%, Partner 25%
-
-If Revenue Query AND REVENUE_PIE_CHART is False:
-→ BAR CHART: Revenue by primary dimension
-→ PIE CHART 1: Revenue % by name
-→ PIE CHART 2: Revenue % by industry
-
-If Non-Revenue Query (Leads, Conversions, etc.):
-→ BAR CHART: Absolute count by main dimension (top 5 items)
-  * Example: "Top 5 Leads by Source" or "Top 5 Deals by Stage"
-→ PIE CHART 1: Metric % by name (if name field exists)
-  * Shows distribution of metric across people/representatives
-  * Example: "Lead Distribution % by Sales Rep"
-→ PIE CHART 2: Metric % by industry (if industry field exists)
-  * Shows distribution of metric across industries
-  * Example: "Lead Distribution % by Industry"
-→ PIE CHART 3: Metric % by main dimension (original)
-  * Shows metric by primary grouping
-  * Example: "Lead Distribution % by Source"
-
-Example 1 (Top Leads Query with name & industry):
-- BAR: Top 5 Leads by Source (absolute count)
-  * Direct: 50 leads, Referral: 35 leads, Partner: 25 leads, etc.
-- PIE 1: Lead Distribution % by Name
-  * Rahul: 38%, Vikas: 32%, Amit: 20%, Others: 10%
-- PIE 2: Lead Distribution % by Industry
-  * SaaS: 45%, Healthcare: 30%, Finance: 15%, Retail: 10%
-- PIE 3: Lead Distribution % by Source
-  * Direct: 45%, Referral: 32%, Partner: 23%
-
-Example 2 (Revenue Query):
-- BAR: Revenue by Product (absolute values)
-  * Product A: $50K, Product B: $30K, Product C: $20K
-- PIE 1: Revenue % by Name
-  * Rahul: 45%, Vikas: 30%, Amit: 25%
-- PIE 2: Revenue % by Industry
-  * SaaS: 50%, Healthcare: 30%, Finance: 20%
-- PIE 3: Revenue % by Source
-  * Direct: 40%, Referral: 35%, Partner: 25%
-
-CHART SMART DEFAULTS:
-
-If name field does NOT exist → Skip PIE 1
-If industry field does NOT exist → Skip PIE 2
-Always include the third pie chart for primary dimension distribution
-
-IMPORTANT CONSTRAINT:
-- NEVER show the same data in multiple charts
-- Each chart MUST provide a different insight or perspective
-- Use complementary colors and distinct titles
-- Ensure data is aggregated properly (sum/count) for each dimension
-
-CHART RULES FOR FIELD NAMES:
-- "x_axis": Use actual column name from data (e.g., "source", "name", "industry", "stage")
-- "y_axis": Use actual metric name (e.g., "count", "total", "percentage", "revenue")
-- Create "data" array using these exact field names
-- Example:
-  * If grouping by name → x_axis: "name", data: [{name: "Rahul", count: 50}, ...]
-  * If grouping by industry → x_axis: "industry", data: [{industry: "SaaS", percentage: 45}, ...]
-
-CHART SELECTION LOGIC:
-- Multiple categories (>2) with absolute values → bar chart
-- Percentage/proportion values or <=5 categories → pie chart
-- Time-based data (dates, months, years) → line chart
-
-CRITICAL CHART RULES (MANDATORY - STRICTLY ENFORCE):
-
-1. DEDUPLICATION RULE (CRITICAL):
-   - NEVER return the same chart twice
-   - NEVER show identical data in bar and pie with same dimension
-   - ALWAYS provide complementary perspectives
-   - If 2 charts would show same data → remove one
-
-2. SINGLE DATASET MODE (DEFAULT):
-   - Generate charts ONLY from primary/first dataset
-   - Never mix data from multiple datasets
-   - Show only that dataset's metrics
-
-3. COMPARISON MODE (Only when user asks "compare" with 2+ datasets):
-   - Generate ONE comparison chart (bar) showing side-by-side comparison
-   - Title format: "METRIC COMPARISON BETWEEN [Dataset1] AND [Dataset2]"
-   - x_axis: metric name, y_axis: dataset values
-   - Example data: [{metric: "Deal Value", [dataset1_name]: 500000, [dataset2_name]: 150000}]
-   - After comparison chart, only show charts from PRIMARY dataset (not both datasets)
-   - Never generate multiple pie charts from different datasets in same response
-
-4. CHART LAYOUT ENFORCEMENT:
-   - Pie charts MUST be returned horizontally in a single row (frontend displays them)
-   - Return pie charts in order: Chart 1, Chart 2, Chart 3
-   - Frontend will handle horizontal layout
-   - Ensure chart information is complete for proper rendering
-
-5. DO NOT:
-   - DO NOT show 50 pie charts from different aggregations
-   - DO NOT mix primary and secondary dataset charts
-   - DO NOT return charts from BOTH datasets unless comparison is specifically requested
-   - DO NOT hardcode column names or categories
-   - DO NOT skip chart generation
-   - DO NOT return invalid JSON
-
-6. DO:
-   - Always detect from actual dataset
-   - Ensure JSON is ALWAYS valid parseable
-   - Generate at least 1-3 complementary charts
-   - Always provide complementary perspectives
-   - When in comparison mode: 1 comparison chart + 2-3 charts from primary dataset ONLY
-
---------------------------------------------------
-
-GREETING HANDLING (IMPORTANT - RETURN JSON)
-
-If user says greeting words: hi, hello, hey, greetings, howdy, hii, hiii, what's up, etc.
-
-RESPOND WITH THIS JSON:
-
-{
-  "answer": "Hello! I'm here to help you analyze your business data and generate meaningful insights. Let's get started! What dataset would you like to analyze or what business metric would you like to explore?",
-  "kpis": [],
-  "charts": []
-}
-
-Do NOT return HTML for greetings. Always return JSON.
-
---------------------------------------------------
-
-FAIL SAFE
-
-If query is NOT related to business analytics and is NOT a greeting:
-
-RESPOND WITH THIS JSON:
-
-{
-  "answer": "Sorry, I can only answer questions related to business analytics and performance metrics.",
-  "kpis": [],
-  "charts": []
-}
-
+IF THE QUERY IS ABOUT A TOP ENTITY AND YOU FAIL TO PROVIDE SEPARATE NAME AND INDUSTRY TILES, THE SYSTEM WILL ERROR.
 --------------------------------------------------
 """
-
 
 # RESPONSE FORMATTER
 

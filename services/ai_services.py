@@ -7,7 +7,7 @@ from google import genai
 from mongo_client import mongo_client
 from utils.request_tracker import tracker
 from rag_retriever import RAGRetriever
-from prompt import SYSTEM_PROMPT
+from prompt import SYSTEM_PROMPT, format_response
 from routes import upload as upload_module
 
 load_dotenv()
@@ -89,16 +89,16 @@ def generate_ai_response(user_id: str, message: str, history=None, request=None,
     # ----------------------------
     # CACHE CHECK (single dataset only)
     # ----------------------------
-    if primary_dataset and not comparison_mode:
-        cached = mongo_client.get_cached_result(primary_dataset, query)
+    # if primary_dataset and not comparison_mode:
+    #     cached = mongo_client.get_cached_result(primary_dataset, query)
 
-        if cached:
-            print("✅ Returning cached result")
-            return {
-                "answer": cached["answer"],
-                "kpis": cached["kpis"],
-                "charts": cached["charts"]
-            }
+    #     if cached:
+    #         print("✅ Returning cached result")
+    #         return {
+    #             "answer": cached["answer"],
+    #             "kpis": cached["kpis"],
+    #             "charts": cached["charts"]
+    #         }
 
     # ----------------------------
     # FETCH DATA
@@ -166,13 +166,15 @@ User Query:
             raw_text = response.text if hasattr(response, "text") else str(response)
 
             # ----------------------------
-            # 🔥 CLEAN RAW TEXT
+            # 🔥 CLEAN RAW TEXT (PRESERVE NEWLINES FOR JSON)
             # ----------------------------
-            raw_text = raw_text.replace("```json", "")
-            raw_text = raw_text.replace("```", "")
-            raw_text = raw_text.replace("\\n", " ")
-            raw_text = raw_text.replace("\n", " ")
-            raw_text = raw_text.replace("Answer:", "")
+            # Remove markdown backticks if present
+            raw_text = re.sub(r"```json\s*", "", raw_text)
+            raw_text = re.sub(r"```\s*", "", raw_text)
+            
+            # Remove "Answer:" prefix if AI adds it before JSON
+            raw_text = re.sub(r"^Answer:\s*", "", raw_text, flags=re.MULTILINE)
+            
             raw_text = raw_text.strip()
 
             print("RAW CLEANED:", raw_text)
@@ -204,14 +206,10 @@ User Query:
                 }
 
             # ----------------------------
-            # 🔥 CLEAN FINAL OUTPUT
+            # 🔥 FORMAT ANSWER AS HTML
             # ----------------------------
             answer = parsed.get("answer", "").strip()
-
-            answer = answer.replace("\\n", " ")
-            answer = answer.replace("\n", " ")
-            answer = answer.replace("Answer:", "")
-            answer = re.sub(r"\s+", " ", answer).strip()
+            answer = format_response(answer)
 
             final_kpis = parsed.get("kpis", [])
             final_charts = parsed.get("charts", [])
@@ -325,7 +323,7 @@ User Query:
         print("💾 RAG Fallback: NOT saving to DB (no dataset)")
 
         return {
-            "answer": raw_text.strip(),
+            "answer": raw_text.strip().replace("**", ""),
             "kpis": [],
             "charts": [],
             "datasets_used": [],
